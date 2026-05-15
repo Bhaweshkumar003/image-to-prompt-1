@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0c0b09"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="Img2Prompt"/>
+  <meta name="description" content="Convert any image to a text prompt using pixel analysis — no AI needed."/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon-192.png"/>
+  <title>Img → Prompt</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0c0b09;
+      --surface: rgba(255,255,255,0.03);
+      --border: rgba(255,255,255,0.08);
+      --gold: #c8a96e;
+      --gold-dim: rgba(200,169,110,0.15);
+      --gold-border: rgba(200,169,110,0.25);
+      --text: #e8e0d0;
+      --text-dim: #7a6f5e;
+      --text-muted: #5a5048;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Georgia', 'Times New Roman', serif;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px 80px;
+      min-height: 100dvh;
+    }
+
+    /* ─── Header ─────────────────────────────── */
+    .header { text-align: center; margin-bottom: 36px; }
+    .header-eyebrow {
+      font-size: 9px; letter-spacing: 0.35em; color: var(--text-muted);
+      text-transform: uppercase; font-family: monospace; margin-bottom: 10px;
+    }
+    .header h1 {
+      font-size: clamp(26px, 8vw, 44px); font-weight: 400;
+      letter-spacing: -0.02em; color: #f0e8d8; line-height: 1;
+    }
+    .header p {
+      margin-top: 10px; color: var(--text-muted); font-size: 12px;
+      font-family: monospace; letter-spacing: 0.05em;
+    }
+
+    /* ─── Drop Zone ──────────────────────────── */
+    #drop-zone {
+      width: 100%; max-width: 500px; aspect-ratio: 4/3;
+      border: 1.5px dashed #3a352d; border-radius: 12px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      cursor: pointer; gap: 16px;
+      transition: border-color 0.2s, background 0.2s;
+      background: var(--surface);
+      -webkit-tap-highlight-color: transparent;
+    }
+    #drop-zone.drag-over {
+      border-color: var(--gold);
+      background: rgba(200,169,110,0.05);
+    }
+    #drop-zone.hidden { display: none; }
+
+    .drop-icon {
+      width: 56px; height: 56px; border-radius: 50%;
+      background: rgba(200,169,110,0.12);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; color: var(--gold);
+    }
+    .drop-label { color: var(--gold); font-size: 15px; margin-bottom: 4px; }
+    .drop-hint { color: var(--text-muted); font-size: 11px; font-family: monospace; text-align: center; }
+
+    /* ─── Results ────────────────────────────── */
+    #results { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 20px; }
+    #results.hidden { display: none; }
+
+    .preview-wrap { position: relative; }
+    .preview-img {
+      width: 100%; border-radius: 10px; display: block;
+      border: 1px solid var(--border); max-height: 400px;
+      object-fit: contain; background: #111;
+    }
+    .reset-btn {
+      position: absolute; top: 10px; right: 10px;
+      background: rgba(0,0,0,0.75); border: 1px solid rgba(255,255,255,0.15);
+      color: #aaa; border-radius: 6px; padding: 4px 12px;
+      cursor: pointer; font-size: 11px; font-family: monospace;
+      letter-spacing: 0.05em;
+    }
+
+    /* ─── Stats ──────────────────────────────── */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    @media (min-width: 420px) { .stats-grid { grid-template-columns: repeat(6, 1fr); } }
+    .stat-card {
+      display: flex; flex-direction: column; gap: 3px;
+      padding: 8px 10px; background: var(--surface);
+      border-radius: 6px; border: 1px solid var(--border);
+    }
+    .stat-label {
+      font-size: 8px; letter-spacing: 0.12em; color: #555;
+      text-transform: uppercase; font-family: monospace;
+    }
+    .stat-value { font-size: 12px; font-family: monospace; font-weight: 600; }
+
+    /* ─── Palette ────────────────────────────── */
+    .section-label {
+      font-size: 9px; letter-spacing: 0.15em; color: var(--text-muted);
+      text-transform: uppercase; font-family: monospace; margin-bottom: 10px;
+    }
+    .palette { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .swatch {
+      width: 36px; height: 36px; border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0;
+    }
+    .palette-names { display: flex; gap: 8px; flex-wrap: wrap; }
+    .palette-name { font-size: 10px; font-family: monospace; color: var(--text-muted); }
+
+    /* ─── Prompt Box ─────────────────────────── */
+    .prompt-box {
+      background: rgba(200,169,110,0.06);
+      border: 1px solid var(--gold-border);
+      border-radius: 10px; padding: 20px;
+    }
+    .prompt-eyebrow {
+      font-size: 9px; letter-spacing: 0.2em; color: var(--gold);
+      text-transform: uppercase; font-family: monospace; margin-bottom: 12px;
+    }
+    .prompt-text {
+      line-height: 1.8; font-size: 14px; color: #f0e4c8;
+      font-style: italic; margin-bottom: 16px;
+    }
+    .copy-btn {
+      background: var(--gold-dim); border: 1px solid var(--gold-border);
+      color: var(--gold); padding: 10px 22px; border-radius: 6px;
+      cursor: pointer; font-family: monospace; font-size: 12px;
+      letter-spacing: 0.08em; transition: all 0.2s; width: 100%;
+    }
+    .copy-btn.copied {
+      background: rgba(100,200,100,0.12);
+      border-color: rgba(100,200,100,0.4);
+      color: #8fd88f;
+    }
+
+    /* ─── Brightness Map ─────────────────────── */
+    .zone-grid {
+      display: grid; grid-template-columns: repeat(3, 44px);
+      gap: 3px;
+    }
+    .zone-cell {
+      width: 44px; height: 44px; border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+
+    /* ─── Another btn ────────────────────────── */
+    .another-btn {
+      align-self: center;
+      background: transparent; border: 1px solid #3a352d;
+      color: var(--text-muted); padding: 12px 32px; border-radius: 8px;
+      cursor: pointer; font-family: monospace; font-size: 12px;
+      letter-spacing: 0.1em; margin-top: 4px;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ─── Loading ─────────────────────────────── */
+    .loading {
+      text-align: center; color: var(--text-dim);
+      font-family: monospace; font-size: 13px;
+      letter-spacing: 0.1em; padding: 28px 0;
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:.4} 50%{opacity:1} }
+
+    /* ─── Install banner ─────────────────────── */
+    #install-banner {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: #1a1710; border-top: 1px solid var(--gold-border);
+      padding: 14px 20px; display: flex; align-items: center;
+      gap: 12px; z-index: 100;
+    }
+    #install-banner.hidden { display: none; }
+    .install-text { flex: 1; font-size: 13px; color: var(--text); }
+    .install-text small { display: block; font-size: 10px; color: var(--text-muted); font-family: monospace; margin-top: 2px; }
+    .install-yes {
+      background: var(--gold); color: #1a1200;
+      border: none; border-radius: 6px; padding: 8px 18px;
+      font-family: monospace; font-size: 12px; font-weight: 700;
+      cursor: pointer; letter-spacing: 0.05em;
+    }
+    .install-no {
+      background: none; border: none; color: var(--text-muted);
+      font-size: 18px; cursor: pointer; padding: 4px 8px;
+    }
+
+    canvas { display: none; }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <div class="header">
+    <div class="header-eyebrow">Visual Analysis Studio</div>
+    <h1>Image → Prompt</h1>
+    <p>No AI · Pure pixel analysis</p>
+  </div>
+
+  <canvas id="canvas"></canvas>
+  <input type="file" id="file-input" accept="image/*" capture="environment" style="display:none"/>
+
+  <!-- Drop / Upload zone -->
+  <div id="drop-zone">
+    <div class="drop-icon">⬡</div>
+    <div>
+      <div class="drop-label">Tap to choose an image</div>
+      <div class="drop-hint">JPG · PNG · WEBP · HEIC</div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="results" class="hidden">
+    <div class="preview-wrap">
+      <img id="preview" class="preview-img" alt=""/>
+      <button class="reset-btn" id="reset-btn">✕ reset</button>
+    </div>
+
+    <div id="loading-indicator" class="loading hidden">Analysing pixels…</div>
+
+    <div id="analysis-content" class="hidden">
+      <!-- Stats -->
+      <div class="stats-grid" id="stats-grid"></div>
+
+      <!-- Palette -->
+      <div>
+        <div class="section-label">Dominant Palette</div>
+        <div class="palette" id="palette"></div>
+        <div class="palette-names" id="palette-names"></div>
+      </div>
+
+      <!-- Prompt -->
+      <div class="prompt-box">
+        <div class="prompt-eyebrow">Generated Prompt</div>
+        <p class="prompt-text" id="prompt-text"></p>
+        <button class="copy-btn" id="copy-btn">Copy Prompt</button>
+      </div>
+
+      <!-- Zone map -->
+      <div>
+        <div class="section-label">Brightness Map (3×3)</div>
+        <div class="zone-grid" id="zone-grid"></div>
+      </div>
+
+      <button class="another-btn" id="another-btn">Analyse another →</button>
+    </div>
+  </div>
+</div>
+
+<!-- Install Banner -->
+<div id="install-banner" class="hidden">
+  <div class="install-text">
+    Install as App
+    <small>Works offline · Fullscreen · No browser chrome</small>
+  </div>
+  <button class="install-yes" id="install-yes">Install</button>
+  <button class="install-no" id="install-no">✕</button>
+</div>
+
+<script>
+// ── Color utilities ──────────────────────────────────────────────────────────
+function rgbToHsl(r,g,b){
+  r/=255;g/=255;b/=255;
+  const max=Math.max(r,g,b),min=Math.min(r,g,b);
+  let h,s,l=(max+min)/2;
+  if(max===min){h=s=0;}
+  else{
+    const d=max-min;
+    s=l>0.5?d/(2-max-min):d/(max+min);
+    switch(max){
+      case r:h=((g-b)/d+(g<b?6:0))/6;break;
+      case g:h=((b-r)/d+2)/6;break;
+      case b:h=((r-g)/d+4)/6;break;
+    }
+  }
+  return[h*360,s*100,l*100];
+}
+
+function hueToName(h){
+  if(h<15||h>=345)return"red";
+  if(h<40)return"orange";
+  if(h<65)return"yellow";
+  if(h<80)return"yellow-green";
+  if(h<150)return"green";
+  if(h<175)return"teal";
+  if(h<195)return"cyan";
+  if(h<250)return"blue";
+  if(h<280)return"indigo";
+  if(h<310)return"violet";
+  if(h<345)return"pink";
+  return"red";
+}
+
+function hslToName(h,s,l){
+  if(s<10){
+    if(l<15)return"jet black";
+    if(l<30)return"charcoal";
+    if(l<50)return"slate grey";
+    if(l<70)return"silver";
+    if(l<85)return"light grey";
+    return"white";
+  }
+  if(l<20)return"very dark "+hueToName(h);
+  if(l>80)return"pale "+hueToName(h);
+  if(s<35)return"muted "+hueToName(h);
+  if(s>75)return"vivid "+hueToName(h);
+  return hueToName(h);
+}
+
+function getDominantColors(imageData,sampleRate=4){
+  const data=imageData.data,buckets={};
+  for(let i=0;i<data.length;i+=4*sampleRate){
+    const r=Math.round(data[i]/32)*32;
+    const g=Math.round(data[i+1]/32)*32;
+    const b=Math.round(data[i+2]/32)*32;
+    const key=`${r},${g},${b}`;
+    buckets[key]=(buckets[key]||0)+1;
+  }
+  return Object.entries(buckets)
+    .sort((a,b)=>b[1]-a[1]).slice(0,8)
+    .map(([key,count])=>{
+      const[r,g,b]=key.split(",").map(Number);
+      const[h,s,l]=rgbToHsl(r,g,b);
+      const hex=`#${r.toString(16).padStart(2,"0")}${g.toString(16).padStart(2,"0")}${b.toString(16).padStart(2,"0")}`;
+      return{r,g,b,h,s,l,count,hex};
+    });
+}
+
+function analyzeImage(canvas,img){
+  const ctx=canvas.getContext("2d");
+  const W=Math.min(img.naturalWidth,400);
+  const H=Math.round((img.naturalHeight/img.naturalWidth)*W);
+  canvas.width=W;canvas.height=H;
+  ctx.drawImage(img,0,0,W,H);
+
+  const full=ctx.getImageData(0,0,W,H);
+  const colors=getDominantColors(full);
+
+  let totalL=0,minL=100,maxL=0,totalS=0;
+  const totalPixels=colors.reduce((s,c)=>s+c.count,0);
+  for(const c of colors){
+    totalL+=c.l*c.count;totalS+=c.s*c.count;
+    if(c.l<minL)minL=c.l;if(c.l>maxL)maxL=c.l;
+  }
+  const avgL=totalL/totalPixels;
+  const avgS=totalS/totalPixels;
+  const contrast=maxL-minL;
+
+  let warmScore=0,coolScore=0;
+  for(const c of colors){
+    if((c.h<60||c.h>300)&&c.s>20)warmScore+=c.count;
+    else if(c.h>150&&c.h<270&&c.s>20)coolScore+=c.count;
+  }
+
+  const zones=[];
+  for(let row=0;row<3;row++){
+    for(let col=0;col<3;col++){
+      const x=Math.floor((col/3)*W),y=Math.floor((row/3)*H);
+      const zW=Math.floor(W/3),zH=Math.floor(H/3);
+      const zd=ctx.getImageData(x,y,zW,zH);
+      let zL=0;
+      for(let i=0;i<zd.data.length;i+=4){
+        const[,,l]=rgbToHsl(zd.data[i],zd.data[i+1],zd.data[i+2]);
+        zL+=l;
+      }
+      zones.push(zL/(zd.data.length/4));
+    }
+  }
+
+  const centerBrightness=zones[4];
+  const edgeBrightness=(zones[0]+zones[2]+zones[6]+zones[8])/4;
+  const topBrightness=(zones[0]+zones[1]+zones[2])/3;
+  const bottomBrightness=(zones[6]+zones[7]+zones[8])/3;
+
+  const grayData=new Float32Array(W*H);
+  for(let i=0;i<full.data.length;i+=4){
+    grayData[i/4]=0.299*full.data[i]+0.587*full.data[i+1]+0.114*full.data[i+2];
+  }
+  let edgeSum=0,edgeCount=0;
+  for(let y=1;y<H-1;y+=4){
+    for(let x=1;x<W-1;x+=4){
+      const idx=y*W+x;
+      const gx=-grayData[idx-W-1]+grayData[idx-W+1]-2*grayData[idx-1]+2*grayData[idx+1]-grayData[idx+W-1]+grayData[idx+W+1];
+      const gy=-grayData[idx-W-1]-2*grayData[idx-W]-grayData[idx-W+1]+grayData[idx+W-1]+2*grayData[idx+W]+grayData[idx+W+1];
+      edgeSum+=Math.sqrt(gx*gx+gy*gy);edgeCount++;
+    }
+  }
+  const edgeDensity=edgeSum/edgeCount;
+  const aspectRatio=img.naturalWidth/img.naturalHeight;
+
+  return{colors,avgL,avgS,contrast,warmScore,coolScore,
+    zones,centerBrightness,edgeBrightness,topBrightness,bottomBrightness,
+    edgeDensity,width:img.naturalWidth,height:img.naturalHeight,aspectRatio};
+}
+
+function buildPrompt(a){
+  const parts=[];
+  if(a.avgL<25)parts.push("dark, low-key lighting");
+  else if(a.avgL<40)parts.push("moody, shadowed atmosphere");
+  else if(a.avgL<60)parts.push("balanced, natural lighting");
+  else if(a.avgL<75)parts.push("bright, well-lit scene");
+  else parts.push("high-key, bright environment");
+
+  if(a.contrast>70)parts.push("high contrast");
+  else if(a.contrast>40)parts.push("moderate contrast");
+  else parts.push("soft, low-contrast tones");
+
+  const warmTotal=a.warmScore+a.coolScore;
+  if(warmTotal>0){
+    const wr=a.warmScore/warmTotal;
+    if(wr>0.7)parts.push("warm color temperature, golden tones");
+    else if(wr<0.3)parts.push("cool color temperature, blue tones");
+    else parts.push("neutral color temperature");
+  }
+
+  if(a.avgS<15)parts.push("desaturated, near monochrome palette");
+  else if(a.avgS<35)parts.push("muted, subdued colors");
+  else if(a.avgS<60)parts.push("natural color saturation");
+  else parts.push("vibrant, saturated colors");
+
+  if(a.centerBrightness>a.edgeBrightness+15)parts.push("centered subject with darker surroundings");
+  else if(a.edgeBrightness>a.centerBrightness+15)parts.push("vignette effect");
+  if(a.topBrightness>a.bottomBrightness+15)parts.push("bright sky or upper light source");
+  else if(a.bottomBrightness>a.topBrightness+15)parts.push("ground-lit or low-angle illumination");
+
+  if(a.edgeDensity>60)parts.push("highly detailed, complex textures");
+  else if(a.edgeDensity>30)parts.push("moderate detail and texture");
+  else parts.push("smooth, soft focus or blurred");
+
+  if(a.aspectRatio>1.7)parts.push("wide cinematic framing");
+  else if(a.aspectRatio>1.2)parts.push("landscape orientation");
+  else if(a.aspectRatio<0.7)parts.push("portrait orientation");
+  else parts.push("square composition");
+
+  const topColors=a.colors.slice(0,3).map(c=>hslToName(c.h,c.s,c.l));
+  parts.push(`dominant palette of ${topColors.join(", ")}`);
+
+  if(a.avgS<20&&a.contrast>50)parts.push("film noir or black-and-white photography");
+  else if(a.avgL>70&&a.avgS<30)parts.push("soft minimalist aesthetic");
+  else if(a.avgS>65&&a.edgeDensity>50)parts.push("vivid editorial style");
+  else if(a.avgL<35&&a.avgS>40)parts.push("dramatic cinematic color grading");
+  else if(a.avgL>60&&a.warmScore>a.coolScore)parts.push("golden hour lifestyle photography");
+  else if(a.edgeDensity<20)parts.push("dreamy bokeh aesthetic");
+
+  return parts.join(", ")+".";
+}
+
+// ── Labels ───────────────────────────────────────────────────────────────────
+const lightLabel=l=>l<25?"DARK":l<50?"DIM":l<70?"MID":"BRIGHT";
+const satLabel=s=>s<15?"MONO":s<35?"MUTED":s<60?"NATURAL":"VIVID";
+const detailLabel=e=>e<20?"SMOOTH":e<50?"MODERATE":"DETAILED";
+const tempLabel=(w,c)=>(w+c===0)?"NEUTRAL":w/(w+c)>0.65?"WARM":w/(w+c)<0.35?"COOL":"NEUTRAL";
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const dropZone=document.getElementById("drop-zone");
+const fileInput=document.getElementById("file-input");
+const results=document.getElementById("results");
+const preview=document.getElementById("preview");
+const resetBtn=document.getElementById("reset-btn");
+const anotherBtn=document.getElementById("another-btn");
+const loadingEl=document.getElementById("loading-indicator");
+const analysisContent=document.getElementById("analysis-content");
+const statsGrid=document.getElementById("stats-grid");
+const paletteEl=document.getElementById("palette");
+const paletteNames=document.getElementById("palette-names");
+const promptText=document.getElementById("prompt-text");
+const copyBtn=document.getElementById("copy-btn");
+const zoneGrid=document.getElementById("zone-grid");
+const canvas=document.getElementById("canvas");
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let currentPrompt="";
+
+function showDrop(){
+  dropZone.classList.remove("hidden");
+  results.classList.add("hidden");
+}
+function showResults(){
+  dropZone.classList.add("hidden");
+  results.classList.remove("hidden");
+}
+
+function processFile(file){
+  if(!file||!file.type.startsWith("image/"))return;
+  const url=URL.createObjectURL(file);
+  preview.src=url;
+  showResults();
+  loadingEl.classList.remove("hidden");
+  analysisContent.classList.add("hidden");
+  const img=new Image();
+  img.onload=()=>{
+    setTimeout(()=>{
+      const a=analyzeImage(canvas,img);
+      renderAnalysis(a);
+      loadingEl.classList.add("hidden");
+      analysisContent.classList.remove("hidden");
+    },80);
+  };
+  img.src=url;
+}
+
+function renderAnalysis(a){
+  // Stats
+  statsGrid.innerHTML="";
+  const stats=[
+    {label:"Brightness",value:lightLabel(a.avgL),color:"#c8a96e"},
+    {label:"Saturation",value:satLabel(a.avgS),color:"#8fafc8"},
+    {label:"Contrast",value:`${Math.round(a.contrast)}%`,color:"#e8e0d0"},
+    {label:"Temp",value:tempLabel(a.warmScore,a.coolScore),color:"#c8906e"},
+    {label:"Detail",value:detailLabel(a.edgeDensity),color:"#e8e0d0"},
+    {label:"Size",value:`${a.width}×${a.height}`,color:"#e8e0d0"},
+  ];
+  stats.forEach(s=>{
+    const card=document.createElement("div");
+    card.className="stat-card";
+    card.innerHTML=`<span class="stat-label">${s.label}</span><span class="stat-value" style="color:${s.color}">${s.value}</span>`;
+    statsGrid.appendChild(card);
+  });
+
+  // Palette
+  paletteEl.innerHTML="";
+  paletteNames.innerHTML="";
+  a.colors.slice(0,7).forEach(c=>{
+    const sw=document.createElement("div");
+    sw.className="swatch"; sw.style.background=c.hex; sw.title=hslToName(c.h,c.s,c.l);
+    paletteEl.appendChild(sw);
+  });
+  a.colors.slice(0,5).forEach(c=>{
+    const n=document.createElement("span");
+    n.className="palette-name"; n.textContent=hslToName(c.h,c.s,c.l);
+    paletteNames.appendChild(n);
+  });
+
+  // Prompt
+  currentPrompt=buildPrompt(a);
+  promptText.textContent=currentPrompt;
+
+  // Zone grid
+  zoneGrid.innerHTML="";
+  a.zones.forEach(z=>{
+    const cell=document.createElement("div");
+    cell.className="zone-cell";
+    cell.style.background=`hsl(0,0%,${Math.round(z)}%)`;
+    zoneGrid.appendChild(cell);
+  });
+}
+
+// ── Event handlers ────────────────────────────────────────────────────────────
+dropZone.addEventListener("click",()=>fileInput.click());
+dropZone.addEventListener("dragover",e=>{e.preventDefault();dropZone.classList.add("drag-over");});
+dropZone.addEventListener("dragleave",()=>dropZone.classList.remove("drag-over"));
+dropZone.addEventListener("drop",e=>{
+  e.preventDefault();dropZone.classList.remove("drag-over");
+  processFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change",e=>processFile(e.target.files[0]));
+resetBtn.addEventListener("click",()=>{showDrop();currentPrompt="";fileInput.value="";});
+anotherBtn.addEventListener("click",()=>fileInput.click());
+
+copyBtn.addEventListener("click",()=>{
+  if(!currentPrompt)return;
+  navigator.clipboard.writeText(currentPrompt).then(()=>{
+    copyBtn.textContent="✓ Copied!";
+    copyBtn.classList.add("copied");
+    setTimeout(()=>{copyBtn.textContent="Copy Prompt";copyBtn.classList.remove("copied");},2000);
+  }).catch(()=>{
+    // Fallback for older Android
+    const ta=document.createElement("textarea");
+    ta.value=currentPrompt;ta.style.position="fixed";ta.style.opacity="0";
+    document.body.appendChild(ta);ta.select();document.execCommand("copy");
+    document.body.removeChild(ta);
+    copyBtn.textContent="✓ Copied!";copyBtn.classList.add("copied");
+    setTimeout(()=>{copyBtn.textContent="Copy Prompt";copyBtn.classList.remove("copied");},2000);
+  });
+});
+
+// Paste from clipboard
+document.addEventListener("paste",e=>{
+  const item=Array.from(e.clipboardData.items).find(i=>i.type.startsWith("image/"));
+  if(item)processFile(item.getAsFile());
+});
+
+// ── PWA Install Prompt ────────────────────────────────────────────────────────
+let deferredPrompt=null;
+const installBanner=document.getElementById("install-banner");
+const installYes=document.getElementById("install-yes");
+const installNo=document.getElementById("install-no");
+
+window.addEventListener("beforeinstallprompt",e=>{
+  e.preventDefault();
+  deferredPrompt=e;
+  installBanner.classList.remove("hidden");
+});
+installYes.addEventListener("click",async()=>{
+  installBanner.classList.add("hidden");
+  if(deferredPrompt){await deferredPrompt.prompt();deferredPrompt=null;}
+});
+installNo.addEventListener("click",()=>installBanner.classList.add("hidden"));
+window.addEventListener("appinstalled",()=>installBanner.classList.add("hidden"));
+
+// ── Service Worker ────────────────────────────────────────────────────────────
+if("serviceWorker"in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
